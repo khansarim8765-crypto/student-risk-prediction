@@ -1,0 +1,71 @@
+import joblib
+import pandas as pd
+import streamlit as st
+
+st.set_page_config(page_title="Student Risk Predictor", page_icon="🎓", layout="centered")
+st.title("🎓 Student Dropout / Grade Risk Predictor")
+st.write("Student ki details enter karein ya CSV upload kar ke academic risk check karein.")
+
+MODEL_PATH = Path("model.joblib")
+if not MODEL_PATH.exists():
+    MODEL_PATH = Path("models/best_model.joblib")
+
+if not MODEL_PATH.exists():
+    st.error("Model file nahi mili (`model.joblib` ya `models/best_model.joblib`). Pehle training script run karein.")
+    st.stop()
+
+model = joblib.load(MODEL_PATH)
+
+tab1, tab2 = st.tabs(["Single Student Form", "Bulk CSV Upload"])
+
+with tab1:
+    st.subheader("Student Details")
+    col1, col2 = st.columns(2)
+
+    with col1:
+        attendance_pct = st.slider("Attendance (%)", min_value=0, max_value=100, value=75)
+        quiz_avg = st.slider("Quiz Average", min_value=0, max_value=100, value=65)
+        assignment_avg = st.slider("Assignment Average", min_value=0, max_value=100, value=70)
+
+    with col2:
+        study_hours_week = st.number_input("Study Hours / Week", min_value=0, max_value=80, value=10)
+        fees_paid = st.selectbox("Fees Paid", options=["Yes", "No"])
+
+    if st.button("Predict Risk", type="primary"):
+        input_df = pd.DataFrame([{
+            "attendance_pct": attendance_pct,
+            "quiz_avg": quiz_avg,
+            "assignment_avg": assignment_avg,
+            "study_hours_week": study_hours_week,
+            "fees_paid": fees_paid,
+        }])
+
+        pred = model.predict(input_df)[0]
+        st.success(f"**Predicted Outcome:** {pred}")
+
+        if hasattr(model, "predict_proba"):
+            probs = model.predict_proba(input_df)[0]
+            prob_df = pd.DataFrame({
+                "Class": model.classes_,
+                "Probability": [round(float(p), 3) for p in probs],
+            })
+            st.dataframe(prob_df, hide_index=True)
+
+with tab2:
+    st.subheader("Upload CSV File")
+    uploaded = st.file_uploader("CSV file chunein", type=["csv"])
+    if uploaded is not None:
+        df_upload = pd.read_csv(uploaded)
+        if "Target" in df_upload.columns:
+            df_upload = df_upload.drop(columns=["Target"])
+
+        preds = model.predict(df_upload)
+        result = df_upload.copy()
+        result["Predicted_Status"] = preds
+
+        if hasattr(model, "predict_proba"):
+            probs = model.predict_proba(df_upload)
+            for idx, cls_name in enumerate(model.classes_):
+                result[f"Prob_{cls_name}"] = probs[:, idx].round(3)
+
+        st.dataframe(result)\n
